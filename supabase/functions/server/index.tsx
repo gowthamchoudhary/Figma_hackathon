@@ -69,7 +69,19 @@ app.post(`${BASE}/worlds`, async (c) => {
   try {
     const body = await c.req.json();
     const now = new Date().toISOString();
-    const world = { id: crypto.randomUUID(), name: body.name, emoji: body.emoji ?? "🌍", color: body.color ?? { bg: "#EEF2FF", border: "#C7D2FE", dot: "#6366F1" }, boardSkin: body.boardSkin, description: body.description ?? "", ownerId: me.id, isTeam: body.isTeam ?? false, members: [{ userId: me.id, email: me.email, name: me.name, role: "owner", joinedAt: now }], createdAt: now, updatedAt: now };
+    const world = {
+      id: crypto.randomUUID(),
+      name: body.name,
+      emoji: body.emoji ?? "🌍",
+      color: body.color ?? { bg: "#EEF2FF", border: "#C7D2FE", dot: "#6366F1" },
+      boardSkin: body.boardSkin,
+      description: body.description ?? "",
+      ownerId: me.id,
+      isTeam: body.isTeam ?? false,
+      members: [{ userId: me.id, email: me.email, name: me.name, role: "owner", joinedAt: now }],
+      createdAt: now,
+      updatedAt: now,
+    };
     await kv.set(`world:${world.id}`, world);
     const existing: string[] = (await kv.get(`user-worlds:${me.id}`)) ?? [];
     await kv.set(`user-worlds:${me.id}`, [...existing, world.id]);
@@ -191,7 +203,7 @@ app.post(`${BASE}/worlds/:id/leave`, async (c) => {
 app.get(`${BASE}/canvas`, async (c) => {
   const me = await getAuthUser(c.req.header("Authorization") ?? null);
   if (!me) return c.json({ error: "Unauthorized" }, 401);
-  try { const positions = (await kv.get(`canvas:${me.id}`)) ?? []; return c.json({ positions }); }
+  try { return c.json({ positions: (await kv.get(`canvas:${me.id}`)) ?? [] }); }
   catch (err) { return c.json({ error: `${err}` }, 500); }
 });
 
