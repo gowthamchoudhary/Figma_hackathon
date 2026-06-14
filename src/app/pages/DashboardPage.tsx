@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { useNavigate, Link } from "react-router";
+import { useNavigate, Link, useSearchParams } from "react-router";
 import { motion, AnimatePresence } from "motion/react";
 import { useAuth } from "../../context/AuthContext";
 import {
@@ -24,12 +24,8 @@ import type { Memory as AppMemory } from "../../lib/memories";
 // ─── Constants ────────────────────────────────────────────────────────────────
 const F = "'Plus Jakarta Sans','Inter',-apple-system,sans-serif";
 const INIT_VP = { panX: 200, panY: 100, zoom: 0.78 };
-const DEFAULT_W = 900;   // base board width; height derived from image aspect ratio
-const DEFAULT_H = 506;   // fallback height (≈ 16:9 at 900px wide)
-
-// Module-level cache: skinId → naturalWidth/naturalHeight ratio
-// Populated once per session when the image's <img> fires onLoad
-const SKIN_RATIO_CACHE = new Map<string, number>();
+const DEFAULT_W = 900;
+const DEFAULT_H = 600;
 
 // Inject shimmer keyframe once
 if (typeof document !== "undefined" && !document.getElementById("__skin-shimmer__")) {
@@ -47,6 +43,8 @@ const C = {
   bg: "#FFFFFF", bgFaint: "#F9FAFB", bgLight: "#F3F4F6",
   danger: "#EF4444", success: "#22C55E",
 };
+
+const cssUrl = (url: string) => `url(${JSON.stringify(url)})`;
 
 // ─── Physical sticky note colours ──────────────────────────────────────────────
 const STICKIES = [
@@ -87,6 +85,35 @@ const gb = (): React.CSSProperties => ({
   background: "transparent", border: "none", borderRadius: 8,
   padding: "6px 10px", cursor: "pointer",
 });
+const actionButton = (compact = false): React.CSSProperties => ({
+  display: "inline-flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: compact ? 6 : 8,
+  padding: compact ? "7px 12px" : "9px 16px",
+  fontFamily: F,
+  fontWeight: 700,
+  fontSize: compact ? 12 : 13,
+  lineHeight: 1,
+  color: "#fff",
+  background: "linear-gradient(180deg,#4F7CFF 0%,#315FEE 100%)",
+  border: "1px solid #2854DC",
+  borderRadius: 12,
+  cursor: "pointer",
+  whiteSpace: "nowrap",
+  boxShadow: "inset 0 1px 0 rgba(255,255,255,0.28),0 3px 8px rgba(49,95,238,0.24)",
+  transition: "transform 0.15s ease, box-shadow 0.15s ease, filter 0.15s ease",
+});
+const liftAction = (el: HTMLButtonElement) => {
+  el.style.transform = "translateY(-1px)";
+  el.style.filter = "brightness(1.04)";
+  el.style.boxShadow = "inset 0 1px 0 rgba(255,255,255,0.32),0 7px 16px rgba(49,95,238,0.3)";
+};
+const resetAction = (el: HTMLButtonElement) => {
+  el.style.transform = "translateY(0)";
+  el.style.filter = "none";
+  el.style.boxShadow = "inset 0 1px 0 rgba(255,255,255,0.28),0 3px 8px rgba(49,95,238,0.24)";
+};
 
 // ─── Avatar ─────────────────────────────────────────────────────────────────────
 function Av({ name, color = C.accent, size = 26, ring = false }: {
@@ -156,7 +183,7 @@ function CreateWorldModal({ onClose, onCreate }: {
       >
         {/* Step tabs */}
         <div style={{ display: "flex", borderBottom: `1px solid ${C.borderLight}`, padding: "0 28px", flexShrink: 0 }}>
-          {(["board", "1  Choose Board"], ["details", "2  Name & Details"]] as const).map(([id, label]) => (
+          {([["board", "1  Choose Board"], ["details", "2  Name & Details"]] as const).map(([id, label]) => (
             <button key={id} onClick={() => id === "details" && setStep("details")}
               style={{ padding: "16px 0", marginRight: 28, background: "none", border: "none", cursor: "pointer", fontFamily: F, fontWeight: 700, fontSize: 13.5, color: step === id ? C.accent : C.textFaint, borderBottom: step === id ? `2.5px solid ${C.accent}` : "2.5px solid transparent", transition: "all 0.15s" }}>
               {label}
@@ -194,7 +221,7 @@ function CreateWorldModal({ onClose, onCreate }: {
                         transition: "all 0.14s", position: "relative",
                       }}>
                       {/* Thumbnail */}
-                      <div style={{ height: 86, backgroundImage: `url(${s.image})`, backgroundSize: "cover", backgroundPosition: "center" }}>
+                      <div style={{ height: 86, backgroundImage: cssUrl(s.image), backgroundSize: "cover", backgroundPosition: "center" }}>
                         {!s.image && (
                           <div style={{ width: "100%", height: "100%", background: C.bgLight, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 24 }}>🎨</div>
                         )}
@@ -214,7 +241,7 @@ function CreateWorldModal({ onClose, onCreate }: {
 
               {/* Preview strip */}
               {skin.image && (
-                <div style={{ marginTop: 16, borderRadius: 12, overflow: "hidden", height: 64, backgroundImage: `url(${skin.image})`, backgroundSize: "cover", backgroundPosition: "center", position: "relative", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                <div style={{ marginTop: 16, borderRadius: 12, overflow: "hidden", height: 64, backgroundImage: cssUrl(skin.image), backgroundSize: "cover", backgroundPosition: "center", position: "relative", display: "flex", alignItems: "center", justifyContent: "center" }}>
                   <div style={{ background: "rgba(0,0,0,0.38)", backdropFilter: "blur(2px)", borderRadius: 8, padding: "5px 16px" }}>
                     <span style={{ fontFamily: F, fontWeight: 700, fontSize: 13, color: "#fff" }}>Selected: {skin.label}</span>
                   </div>
@@ -225,7 +252,7 @@ function CreateWorldModal({ onClose, onCreate }: {
             <>
               {/* Live board preview */}
               {skin.image && (
-                <div style={{ borderRadius: 14, overflow: "hidden", height: 82, backgroundImage: `url(${skin.image})`, backgroundSize: "cover", backgroundPosition: "center", marginBottom: 20, position: "relative", display: "flex", alignItems: "center", padding: "0 16px", gap: 10 }}>
+                <div style={{ borderRadius: 14, overflow: "hidden", height: 82, backgroundImage: cssUrl(skin.image), backgroundSize: "cover", backgroundPosition: "center", marginBottom: 20, position: "relative", display: "flex", alignItems: "center", padding: "0 16px", gap: 10 }}>
                   <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.28)" }} />
                   <span style={{ fontSize: 24, position: "relative", zIndex: 1 }}>{emoji}</span>
                   <span style={{ fontFamily: F, fontWeight: 800, fontSize: 18, color: "#fff", position: "relative", zIndex: 1, textShadow: "0 1px 6px rgba(0,0,0,0.5)" }}>
@@ -546,7 +573,7 @@ function BoardCard({ world, memories, allWorlds, freewill, onOpen, onAddMemory, 
   const [menuOpen, setMenuOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [nameVal, setNameVal] = useState(world.name);
-  const [imgLoaded, setImgLoaded] = useState(() => SKIN_RATIO_CACHE.has(getSkin(world.boardSkin ?? BOARD_SKINS[0].id).id));
+  const [imgLoaded, setImgLoaded] = useState(false);
 
   const skin = getSkin(world.boardSkin ?? BOARD_SKINS[0].id);
   const light = skin.noteStyle === "light";
@@ -557,11 +584,7 @@ function BoardCard({ world, memories, allWorlds, freewill, onOpen, onAddMemory, 
   const ftrBg    = light ? "rgba(0,0,0,0.3)"   : "rgba(255,255,255,0.45)";
   const ftrText  = light ? "rgba(255,255,255,0.8)"  : "rgba(0,0,0,0.6)";
 
-  function handleImgLoad(e: React.SyntheticEvent<HTMLImageElement>) {
-    const img = e.currentTarget;
-    if (img.naturalWidth && img.naturalHeight) {
-      SKIN_RATIO_CACHE.set(skin.id, img.naturalWidth / img.naturalHeight);
-    }
+  function handleImgLoad() {
     setImgLoaded(true);
   }
 
@@ -710,8 +733,14 @@ function BoardCard({ world, memories, allWorlds, freewill, onOpen, onAddMemory, 
               <span style={{ fontSize: 28 }}>{world.emoji}</span>
               <p style={{ fontFamily: F, fontSize: 12, color: hdrText, margin: 0, opacity: 0.8, textShadow: light ? "0 1px 4px rgba(0,0,0,0.5)" : "none" }}>No memories pinned yet</p>
               <button data-no-drag="true" onClick={(e) => { e.stopPropagation(); onAddMemory(world.id); }}
-                style={{ fontFamily: F, fontWeight: 600, fontSize: 12.5, color: hdrText, background: "rgba(255,255,255,0.18)", backdropFilter: "blur(4px)", border: "1px solid rgba(255,255,255,0.3)", borderRadius: 20, padding: "6px 16px", cursor: "pointer" }}>
-                + Pin a memory
+                style={actionButton(true)}
+                onMouseEnter={(e) => liftAction(e.currentTarget)}
+                onMouseLeave={(e) => resetAction(e.currentTarget)}
+              >
+                <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+                  <path d="M6 1.5v9M1.5 6h9" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/>
+                </svg>
+                Pin memory
               </button>
             </div>
           )}
@@ -853,7 +882,18 @@ function Sidebar({ worlds, activeId, onSelect, onNew, onJoin, onInvite, user, on
         <div style={{ background: "linear-gradient(135deg,#EEF2FF,#F5F3FF)", border: `1px solid ${C.accentBorder}`, borderRadius: 12, padding: "12px 14px", marginBottom: 10 }}>
           <p style={{ fontFamily: F, fontWeight: 700, fontSize: 12, color: "#4338CA", margin: "0 0 2px" }}>Create a team world</p>
           <p style={{ fontFamily: F, fontSize: 11, color: "#818CF8", margin: "0 0 10px" }}>Invite collaborators to share knowledge</p>
-          <button onClick={onNew} style={{ ...pb(), width: "100%", justifyContent: "center", padding: "7px 0", fontSize: 12 }}>+ New Team World</button>
+          <button
+            onClick={onNew}
+            style={{ ...actionButton(true), width: "100%" }}
+            onMouseEnter={(e) => liftAction(e.currentTarget)}
+            onMouseLeave={(e) => resetAction(e.currentTarget)}
+          >
+            <svg width="13" height="13" viewBox="0 0 13 13" fill="none">
+              <circle cx="5" cy="4" r="2" stroke="currentColor" strokeWidth="1.35"/>
+              <path d="M1.5 10c.25-2 1.6-3 3.5-3s3.25 1 3.5 3M10 3.5v4M8 5.5h4" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round"/>
+            </svg>
+            New Team World
+          </button>
         </div>
         <div style={{ position: "relative" }}>
           <button onClick={() => setMenuOpen((o) => !o)} style={{ width: "100%", display: "flex", alignItems: "center", gap: 8, padding: "7px 8px", borderRadius: 9, background: "transparent", border: "none", cursor: "pointer" }}
@@ -954,7 +994,7 @@ function TopNav({ onNew, freewill, onToggleFreewill, worlds, onSelect }: {
 
   return (
     <div style={{ height: 52, flexShrink: 0, background: C.bg, borderBottom: `1px solid ${C.borderLight}`, display: "flex", alignItems: "center", padding: "0 20px", gap: 12 }}>
-      <Link to="/" style={{ display: "flex", alignItems: "center", gap: 7, textDecoration: "none", flexShrink: 0 }}>
+      <Link to="/app" style={{ display: "flex", alignItems: "center", gap: 7, textDecoration: "none", flexShrink: 0 }}>
         <div style={{ width: 27, height: 27, background: "linear-gradient(135deg,#6366F1,#8B5CF6)", borderRadius: 8, display: "flex", alignItems: "center", justifyContent: "center" }}>
           <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><circle cx="6" cy="6" r="2.1" fill="white"/><path d="M6 1.5v1.2M6 9.3v1.2M1.5 6h1.2M9.3 6h1.2" stroke="white" strokeWidth="1.2" strokeLinecap="round"/></svg>
         </div>
@@ -1006,11 +1046,11 @@ function TopNav({ onNew, freewill, onToggleFreewill, worlds, onSelect }: {
         </div>
       )}
 
-      <button onClick={onNew} style={{ ...pb() }}
-        onMouseEnter={(e) => (e.currentTarget.style.opacity = "0.9")}
-        onMouseLeave={(e) => (e.currentTarget.style.opacity = "1")}
+      <button onClick={onNew} style={actionButton()}
+        onMouseEnter={(e) => liftAction(e.currentTarget)}
+        onMouseLeave={(e) => resetAction(e.currentTarget)}
       >
-        <svg width="11" height="11" viewBox="0 0 11 11" fill="none"><path d="M5.5 1v9M1 5.5h9" stroke="white" strokeWidth="1.6" strokeLinecap="round"/></svg>
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M6 1.5v9M1.5 6h9" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"/></svg>
         New World
       </button>
     </div>
@@ -1022,14 +1062,11 @@ function TopNav({ onNew, freewill, onToggleFreewill, worlds, onSelect }: {
 // ════════════════════════════════════════════════════════════════════════════════
 function defaultPos(idx: number): { x: number; y: number } {
   const cols = 3;
-  // Generous vertical spacing for portrait boards at DEFAULT_W=900 (can be ~1600px tall at 9:16)
-  return { x: 80 + (idx % cols) * (DEFAULT_W + 80), y: 80 + Math.floor(idx / cols) * 1800 };
+  return { x: 80 + (idx % cols) * (DEFAULT_W + 80), y: 80 + Math.floor(idx / cols) * (DEFAULT_H + 80) };
 }
 
-/** Compute board dimensions: use cached natural ratio if available, else skin.aspectRatio */
-function computeBoardSize(skin: ReturnType<typeof getSkin>): { width: number; height: number } {
-  const ratio = SKIN_RATIO_CACHE.get(skin.id) ?? skin.aspectRatio;
-  return { width: DEFAULT_W, height: Math.round(DEFAULT_W / ratio) };
+function computeBoardSize(): { width: number; height: number } {
+  return { width: DEFAULT_W, height: DEFAULT_H };
 }
 
 // ════════════════════════════════════════════════════════════════════════════════
@@ -1038,6 +1075,7 @@ function computeBoardSize(skin: ReturnType<typeof getSkin>): { width: number; he
 export default function DashboardPage() {
   const { user, session, signOut, loading } = useAuth();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [worlds, setWorlds] = useState<World[]>([]);
   const [worldMems, setWorldMems] = useState<Record<string, Memory[]>>({});
@@ -1051,8 +1089,6 @@ export default function DashboardPage() {
   const [selMem, setSelMem] = useState<Memory | null>(null);
 
   const [freewill, setFreewill] = useState(false);
-  // Tracks which skin ratios have been loaded from natural image dims — triggers re-render to update board sizes
-  const [, forceUpdate] = useState(0);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [zoom, setZoom] = useState(INIT_VP.zoom);
   const [targetVP, setTargetVP] = useState<typeof INIT_VP | null>(null);
@@ -1067,13 +1103,31 @@ export default function DashboardPage() {
   }, [user, loading, navigate]);
 
   useEffect(() => {
+    if (searchParams.get("create") !== "1") return;
+    setShowCreate(true);
+    const next = new URLSearchParams(searchParams);
+    next.delete("create");
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
+
+  useEffect(() => {
     if (!user || !session) return;
     setFetching(true);
     setLoadError("");
     didAutoFit.current = false;
     Promise.all([getWorlds(), getCanvasPositions()]).then(async ([wlds, pos]) => {
+      const normalizedPos = pos.map((saved) => ({
+        ...saved,
+        width: DEFAULT_W,
+        height: DEFAULT_H,
+      }));
       setWorlds(wlds);
-      setCanvasPos(pos);
+      setCanvasPos(normalizedPos);
+      if (pos.some((saved) => saved.width !== DEFAULT_W || saved.height !== DEFAULT_H)) {
+        void saveCanvasPositions(normalizedPos).catch((err) => {
+          console.error("[MemoryOS] Failed to migrate board dimensions:", err);
+        });
+      }
       const memMap: Record<string, Memory[]> = {};
       await Promise.all(wlds.map(async (w) => { memMap[w.id] = await getWorldMemories(w.id); }));
       setWorldMems(memMap);
@@ -1086,6 +1140,15 @@ export default function DashboardPage() {
   // Auto-fit all boards into view after they first load
   useEffect(() => {
     if (fetching || didAutoFit.current || worlds.length === 0) return;
+    const requestedWorld = searchParams.get("world");
+    if (requestedWorld) {
+      const index = worlds.findIndex((world) => world.id === requestedWorld);
+      if (index >= 0) {
+        didAutoFit.current = true;
+        const t = setTimeout(() => flyTo(requestedWorld, index), 120);
+        return () => clearTimeout(t);
+      }
+    }
     didAutoFit.current = true;
     // Small delay lets the canvas ref mount and measure
     const t = setTimeout(() => {
@@ -1095,9 +1158,8 @@ export default function DashboardPage() {
       const vh = el.clientHeight;
       const positions = worlds.map((w, i) => {
         const saved = canvasPos.find((p) => p.worldId === w.id);
-        if (saved) return { x: saved.x, y: saved.y, width: saved.width ?? DEFAULT_W, height: saved.height ?? DEFAULT_H };
-        const skin = getSkin(w.boardSkin ?? "");
-        const { width, height } = computeBoardSize(skin);
+        if (saved) return { x: saved.x, y: saved.y, width: DEFAULT_W, height: DEFAULT_H };
+        const { width, height } = computeBoardSize();
         const d = defaultPos(i);
         return { x: d.x, y: d.y, width, height };
       });
@@ -1116,37 +1178,12 @@ export default function DashboardPage() {
       setTimeout(() => setTargetVP(null), 300);
     }, 150);
     return () => clearTimeout(t);
-  }, [fetching, worlds.length, canvasPos]);
-
-  // Pre-load all board images to populate SKIN_RATIO_CACHE with natural dimensions
-  useEffect(() => {
-    if (worlds.length === 0) return;
-    let updated = false;
-    worlds.forEach((world) => {
-      const skin = getSkin(world.boardSkin ?? "");
-      if (!skin.image || SKIN_RATIO_CACHE.has(skin.id)) return;
-      const el = new window.Image();
-      el.onload = () => {
-        if (el.naturalWidth && el.naturalHeight) {
-          SKIN_RATIO_CACHE.set(skin.id, el.naturalWidth / el.naturalHeight);
-          updated = true;
-          forceUpdate((n) => n + 1); // trigger re-render so canvasObjs use natural dims
-        }
-      };
-      el.onerror = () => {
-        SKIN_RATIO_CACHE.set(skin.id, skin.aspectRatio); // fallback to declared ratio
-      };
-      el.src = skin.image;
-    });
-  }, [worlds]);
+  }, [fetching, worlds.length, canvasPos, searchParams]);
 
   function getPosFor(worldId: string, idx: number) {
     const saved = canvasPos.find((p) => p.worldId === worldId);
-    if (saved) return { x: saved.x, y: saved.y, width: saved.width ?? DEFAULT_W, height: saved.height ?? DEFAULT_H };
-    // Use natural image ratio from cache; falls back to declared skin.aspectRatio
-    const world = worlds.find((w) => w.id === worldId);
-    const skin = getSkin(world?.boardSkin ?? "");
-    const { width, height } = computeBoardSize(skin);
+    if (saved) return { x: saved.x, y: saved.y, width: DEFAULT_W, height: DEFAULT_H };
+    const { width, height } = computeBoardSize();
     const d = defaultPos(idx);
     return { x: d.x, y: d.y, width, height };
   }
@@ -1299,7 +1336,7 @@ export default function DashboardPage() {
               {/* Show board previews to entice the user */}
               <div style={{ display: "flex", gap: 10, marginTop: 20, opacity: 0.6 }}>
                 {BOARD_SKINS.slice(0, 5).filter((s) => s.image).map((s) => (
-                  <div key={s.id} style={{ width: 70, height: 70, borderRadius: 10, backgroundImage: `url(${s.image})`, backgroundSize: "cover", backgroundPosition: "center", boxShadow: "0 2px 10px rgba(0,0,0,0.1)" }} />
+                  <div key={s.id} style={{ width: 70, height: 70, borderRadius: 10, backgroundImage: cssUrl(s.image), backgroundSize: "cover", backgroundPosition: "center", boxShadow: "0 2px 10px rgba(0,0,0,0.1)" }} />
                 ))}
                 <div style={{ width: 70, height: 70, borderRadius: 10, background: C.bgLight, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: F, fontSize: 11, color: C.textFaint, textAlign: "center", padding: "0 6px" }}>
                   +{BOARD_SKINS.length - 5} more
